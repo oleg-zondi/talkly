@@ -887,7 +887,7 @@
         addXp(xp);
         save();
         const bonus = res.mistakes === 0 && clearOldestPenalty();
-        finishScreen({ res, title: res.mistakes === 0 ? "Ідеальний урок!" : "Урок пройдено!", note: bonus ? "Урок без помилок — одну штрафну фразу знято 🎁" : first && l === 1 ? "Відкрито рольовий діалог цього розділу 🎭" : res.mistakes ? `Помилок: ${res.mistakes}. Штрафні фрази: ${penaltyCount()} — скажи їх правильно вголос, щоб зарахувати день.` : "" });
+        finishScreen({ res, title: res.mistakes === 0 ? "Ідеальний урок!" : "Урок пройдено!", note: bonus ? "Урок без помилок — одну штрафну фразу знято 🎁" : first && l === 1 ? "Відкрито рольовий діалог цього розділу 🎭" : res.mistakes ? (penaltyCount() ? `Помилок: ${res.mistakes}. Лишилось штрафних фраз: ${penaltyCount()} — скажи їх правильно вголос, щоб зарахувати день.` : `Помилок: ${res.mistakes} — усі відпрацьовано в «Роботі над помилками», штрафів немає ✅`) : "" });
       }
     });
   }
@@ -932,7 +932,7 @@
     if (it.type === "drill") return it.d && it.d.uk;
     if (it.type === "reply") return "";
     if (it.w) return it.ctx ? (it.ctx.uk || "") : it.w[1];
-    if (it.p && it.p.uk && !/^(Твоя репліка|Репліка співрозмовника|Повтори чітко)/.test(it.p.uk) && /[а-яіїєґ]/i.test(it.p.uk)) return it.p.uk;
+    if (it.p && it.p.uk && !/^(Твоя репліка|Репліка співрозмовника|Повтори чітко|Скажи правильний|Штрафна фраза)/.test(it.p.uk) && /[а-яіїєґ]/i.test(it.p.uk)) return it.p.uk;
     return "";
   }
 
@@ -979,11 +979,29 @@
     });
   }
 
-  const INFO_TYPES = ["intro", "grammar", "soundtip", "wintro", "stitle", "sline"];
+  const INFO_TYPES = ["intro", "grammar", "soundtip", "wintro", "stitle", "sline", "mistakesum"];
+
+  // «Робота над помилками»: a summary of this session's mistakes, then saying each correct answer
+  // aloud (or typing it from audio without a microphone). A correct answer clears its penalty.
+  function buildFixItems(log) {
+    const seen = new Set();
+    const list = log.filter((e) => { const k = penKey(e.en); if (!k || seen.has(k)) return false; seen.add(k); return true; }).slice(0, 8);
+    if (!list.length) return [];
+    const mic = canListen && !micOff();
+    return [{ type: "mistakesum", list }].concat(list.map((e) => ({
+      type: mic ? "speak" : "type", fix: true,
+      p: { en: e.en, uk: e.uk || "Скажи правильний варіант", unit: null },
+      onOk: () => clearPenalty(penKey(e.en))
+    })));
+  }
   function runSession({ kind, items, color, onFinish, retry = true }) {
     const queue = items.slice();
-    const graded = items.filter((it) => !INFO_TYPES.includes(it.type)).length;
+    let graded = items.filter((it) => !INFO_TYPES.includes(it.type)).length;
+    const baseGraded = graded;
     let done = 0, mistakes = 0, firstTry = 0, pos = 0, skipped = 0;
+    // Mistakes of this session, reviewed in the «Робота над помилками» step at the end.
+    const errorsLog = []; let fixDone = false;
+    const withFix = !["test", "exam", "penalty"].includes(kind);
     const retried = new Set();
     const results = [];
     const started = Date.now();
@@ -1029,9 +1047,16 @@
     const setProgress = () => { $(".progress > i").style.width = `${(done / graded) * 100}%`; };
 
     function next() {
+      if (pos >= queue.length && withFix && !fixDone && errorsLog.length) {
+        fixDone = true;
+        const fix = buildFixItems(errorsLog);
+        queue.push(...fix);
+        graded += fix.filter((x) => !INFO_TYPES.includes(x.type)).length;
+        setProgress();
+      }
       if (pos >= queue.length) {
         cleanup(); cleanup = null;
-        onFinish({ mistakes, results, accuracy: Math.round((firstTry / Math.max(1, graded - skipped)) * 100), seconds: Math.round((Date.now() - started) / 1000) });
+        onFinish({ mistakes, results, fixed: errorsLog.length, accuracy: Math.round((firstTry / Math.max(1, baseGraded - skipped)) * 100), seconds: Math.round((Date.now() - started) / 1000) });
         return;
       }
       const it = queue[pos++];
@@ -1084,7 +1109,7 @@
       if (r.ok) {
         sfx("ok");
         done++;
-        if (!retried.has(it)) { firstTry++; results.push({ it, ok: true }); }
+        if (!retried.has(it) && !it.fix) { firstTry++; results.push({ it, ok: true }); }
         if (it.mistake && it.p) delete S.mistakes[it.p.id];
         if (it.onOk) it.onOk();
         if (it.srs) srsResult(it.p.id, true);
@@ -1095,10 +1120,11 @@
         if (r.speak) say(r.speak);
       } else {
         sfx("bad");
-        mistakes++;
+        const firstWrong = !retried.has(it) && !it.fix;
+        if (!it.fix) mistakes++;
         body.firstElementChild && body.firstElementChild.classList.add("shake");
         if (it.srs) srsResult(it.p.id, false);
-        if (!retried.has(it)) results.push({ it, ok: false });
+        if (firstWrong) results.push({ it, ok: false });
         if (it.p && kind !== "sound") S.mistakes[it.p.id] = (S.mistakes[it.p.id] || 0) + 1;
         if (retry && !retried.has(it)) { retried.add(it); queue.push(it); }
         else { done++; }
@@ -1110,12 +1136,14 @@
         mainBtn.className = "btn bad";
         if (r.speak) say(r.speak);
         $$("[data-say]", fb).forEach((b) => b.onclick = () => say(b.dataset.say));
-        // The correct answer becomes a penalty phrase (not during tests and exams).
-        if (!["test", "exam", "penalty"].includes(kind)) {
-          const penEn = r.speak || (it.p && it.p.en) || it.en || (it.w && it.w[0]) || "";
-          const penUk = it.ctx ? (it.ctx.uk || "") : (it.p && it.p.uk) || (it.d && it.d.uk) || (it.w && it.w[1]) || (it.r ? `Відповідь на «${it.r.they}»` : "");
+        // The correct answer becomes a penalty phrase (not during tests and exams)
+        // and goes to the «Робота над помилками» step at the end of the session.
+        const penEn = r.speak || (it.p && it.p.en) || it.en || (it.w && it.w[0]) || "";
+        const penUk = it.ctx ? (it.ctx.uk || "") : (it.p && it.p.uk) || (it.d && it.d.uk) || (it.w && it.w[1]) || (it.r ? `Відповідь на «${it.r.they}»` : "");
+        if (withFix && !it.fix) {
           const k = addPenalty(penEn, penUk);
           if (k) penaltyBox(fb, k, penEn);
+          if (firstWrong && penEn) errorsLog.push({ en: penEn, uk: translationOf(it, r) || penUk, user: r.user || (r.picked && r.picked.en) || "", answer: r.answer || penEn, expl: expl.filter((x) => !x.startsWith("📖")).slice(0, 2) });
         }
       }
       const sn = $("#saidNow"); if (sn) sn.textContent = daily().said;
@@ -1216,7 +1244,7 @@
 
     type(it, root, api) {
       const p = it.p;
-      root.innerHTML = `<div><div class="ex-kicker">✍️ Диктант</div><h2 class="ex-title">Напиши, що чуєш</h2>${playButtons(p.en)}
+      root.innerHTML = `<div><div class="ex-kicker">${it.fix ? "🎯 Робота над помилками · напиши правильно" : "✍️ Диктант"}</div><h2 class="ex-title">Напиши, що чуєш</h2>${playButtons(p.en)}
         <textarea class="text-answer" id="ta" placeholder="Пиши англійською…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></div>`;
       const ta = $("#ta", root);
       setTimeout(() => ta.focus(), 50);
@@ -1381,6 +1409,21 @@
       return { check: () => ({ ok: opts[sel()] === it.w, answer: `${en} — ${uk}`, speak: ctx.en, why: ctx.uk ? `Уся фраза: ${ctx.uk}` : "" }) };
     },
 
+    mistakesum(it, root) {
+      const n = it.list.length;
+      root.innerHTML = `<div><div class="ex-kicker">🎯 Робота над помилками</div>
+        <h2 class="ex-title">Розберімо ${n === 1 ? "помилку" : `${n} ${n < 5 ? "помилки" : "помилок"}`} цього заняття</h2>
+        <p class="muted" style="font-weight:700;margin:-10px 0 16px">Прочитай пояснення, послухай правильний варіант — далі скажеш кожну фразу вголос. Правильно сказана фраза знімає свій штраф.</p>
+        <div class="fix-list">${it.list.map((e) => `<div class="fix-card">
+          <div class="row" style="gap:8px"><button class="inline-play" data-say="${esc(e.en)}" aria-label="Прослухати">${ICON.speaker}</button><b>${hintable(e.en)}</b></div>
+          ${e.uk ? `<div class="muted" style="font-weight:700">🇺🇦 ${esc(e.uk)}</div>` : ""}
+          ${e.user ? `<div class="fix-user">❌ Твоя відповідь: ${esc(e.user)}</div>` : ""}
+          ${e.expl.length ? `<ul>${e.expl.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+        </div>`).join("")}</div></div>`;
+      $$("[data-say]", root).forEach((b) => b.onclick = () => say(b.dataset.say));
+      return null;
+    },
+
     soundtip(it, root) {
       const s = it.s;
       root.innerHTML = `<div><div class="ex-kicker">👄 Вимова</div><h2 class="ex-title">${s.icon} ${esc(s.title)}</h2>
@@ -1422,7 +1465,7 @@
           <button class="mic" id="mic">${ICON.mic}<span id="micl">Натисни й повтори</span></button>
           <div class="heard" id="heard"></div>
         </div></div>`;
-      } else root.innerHTML = `<div><div class="ex-kicker">🎤 Говоріння</div><h2 class="ex-title">Скажи вголос</h2>
+      } else root.innerHTML = `<div><div class="ex-kicker">${it.fix ? "🎯 Робота над помилками · скажи правильно" : "🎤 Говоріння"}</div><h2 class="ex-title">Скажи вголос</h2>
         <div class="speaker"><div class="who">${mascot().replace('class="mascot ', 'style="width:64px;height:64px" class="mascot ')}</div>
         <div class="bubble"><button class="inline-play" id="sp" aria-label="Прослухати">${ICON.speaker}</button> ${hintable(p.en)}<span class="tr">${esc(p.uk)}</span></div></div>
         <div class="mic-area">

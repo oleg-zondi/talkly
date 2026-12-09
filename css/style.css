@@ -539,3 +539,11 @@ html { -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
 .why-box ul { margin: 6px 0 0; padding-left: 18px; }
 .why-box li { margin: 4px 0; }
 @media (max-width: 860px) { .feedback { max-height: 48vh; overflow-y: auto; } }
+
+/* ---------- Mistake review at the end of a session ---------- */
+.fix-list { display: grid; gap: 10px; }
+.fix-card { border: 2px solid color-mix(in srgb, var(--bad) 40%, var(--line)); border-radius: 14px; padding: 12px 14px; background: var(--surface); }
+.fix-card b { font-size: 18px; }
+.fix-user { color: var(--bad-dark); font-weight: 700; font-size: 14px; margin-top: 4px; }
+.fix-card ul { margin: 6px 0 0; padding-left: 18px; font-size: 14px; font-weight: 600; }
+.fix-card li { margin: 3px 0; }
