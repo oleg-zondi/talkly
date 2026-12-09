@@ -1,0 +1,34 @@
+rules_version = '2';
+
+// Talkly: every signed-in user may read and write ONLY their own progress document
+// users/{uid}. Everything else in the database is closed.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    // The app stores exactly { state: map, updatedAt: number, v: 1 }.
+    function validProgress() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['state', 'updatedAt', 'v'])
+        && d.keys().hasAll(['state', 'updatedAt', 'v'])
+        && d.state is map
+        && d.updatedAt is number
+        && d.updatedAt <= request.time.toMillis() + 600000   // no timestamps far in the future
+        && d.v == 1;
+    }
+
+    match /users/{uid} {
+      allow get: if isOwner(uid);
+      allow create, update: if isOwner(uid) && validProgress();
+      allow delete: if isOwner(uid);
+      allow list: if false;   // nobody can list other users
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
