@@ -517,3 +517,12 @@ html { -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
 .perm span:not(.e) { color: var(--muted); font-weight: 600; font-size: 14px; }
 .perm .btn { min-height: 44px; padding: 10px 18px; font-size: 13px; }
 .sel { font: inherit; font-weight: 800; border: 2px solid var(--line); border-radius: 10px; padding: 4px 8px; background: var(--bg-soft); color: var(--text); }
+
+/* ---------- Penalty phrases ---------- */
+.pen-box { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--bad) 12%, var(--bg)); font-weight: 700; font-size: 15px; color: var(--text); }
+.pen-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+.pen-box .btn { min-height: 40px; padding: 8px 14px; font-size: 12px; }
+.pen-st { font-size: 14px; color: var(--muted); }
+.pen-card { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); }
+.pen-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.pen-list .tile { font-size: 14px; padding: 4px 10px; }

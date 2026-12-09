@@ -1,6 +1,6 @@
 /* Service worker: lets Talkly open offline once it has been visited.
  * Bump VERSION whenever files change so phones pick up the update. */
-const VERSION = "talkly-v12";
+const VERSION = "talkly-v13";
 // Small state the page shares with the worker for reminders (kept across app updates).
 const STATE_CACHE = "talkly-state";
 const STATE_URL = "./__state.json";

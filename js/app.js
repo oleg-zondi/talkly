@@ -104,7 +104,7 @@
     done: {}, srs: {},
     stats: { lessons: 0, talks: 0, spoken: 0, perfect: 0, monologues: 0, words: 0 },
     placed: "A1", exams: {}, sounds: {}, mistakes: {}, monoDone: {}, wsrs: {}, dlgDone: {},
-    sound: true, theme: "auto", micOffUntil: 0, micGranted: false, updatedAt: 0
+    sound: true, theme: "auto", micOffUntil: 0, micGranted: false, updatedAt: 0, penalty: {}
   });
   /* Accounts: a guest keeps progress under KEY; a signed-in Google account gets its own local
    * copy (KEY:uid) that is synced with the cloud, so every account has separate progress. */
@@ -198,8 +198,33 @@
       { id: "review", icon: "🔁", label: "Повторення фраз", done: d.review > 0 || noDue, info: noDue && !d.review ? "сьогодні нічого не чекає" : "", href: "#/practice" },
       { id: "lesson", icon: "📘", label: "Урок, історія або розмова", done: d.lessons > 0, info: "", href: "#/" },
       { id: "say", icon: "🎤", label: `Сказати вголос ${t.say} фраз`, done: d.said >= t.say, info: `${Math.min(d.said, t.say)}/${t.say}`, pct: d.said / t.say, href: "#/" },
-      { id: "time", icon: "⏱️", label: `Займатися ${t.min} хв`, done: d.activeMs >= t.min * 60000, info: `${Math.floor(d.activeMs / 60000)}/${t.min} хв`, pct: d.activeMs / (t.min * 60000), href: "#/" }
+      { id: "time", icon: "⏱️", label: `Займатися ${t.min} хв`, done: d.activeMs >= t.min * 60000, info: `${Math.floor(d.activeMs / 60000)}/${t.min} хв`, pct: d.activeMs / (t.min * 60000), href: "#/" },
+      { id: "penalty", icon: "⚖️", label: "Закрити штрафні фрази", done: penaltyCount() === 0, info: penaltyCount() ? `лишилось ${penaltyCount()} — скажи їх правильно вголос` : "штрафів немає", href: "#/practice/penalty" }
     ];
+  }
+
+  /* ---------- Penalty phrases (instead of lives) ----------
+   * Every mistake turns the correct answer into a «штрафна фраза». Nothing is locked, but the
+   * daily plan only counts once every penalty phrase has been said correctly aloud (or typed
+   * from audio when there is no microphone). Saying the answer aloud right after the mistake
+   * clears it at once, and a lesson without mistakes clears one old penalty. */
+  const PENALTY_MAX = 30;
+  const penKey = (en) => normStr(en).slice(0, 120);
+  function penaltyCount() { return Object.keys(S.penalty || {}).length; }
+  function addPenalty(en, uk) {
+    en = String(en || "").trim(); if (!en || !/[a-z]/i.test(en)) return null;
+    const k = penKey(en); if (!k) return null;
+    S.penalty = S.penalty || {};
+    if (S.penalty[k]) { S.penalty[k].n++; save(); return k; }
+    if (penaltyCount() >= PENALTY_MAX) return null;
+    S.penalty[k] = { en: en.slice(0, 200), uk: String(uk || "").slice(0, 200), n: 1, at: Date.now() };
+    save();
+    return k;
+  }
+  function clearPenalty(k) { if (S.penalty && S.penalty[k]) { delete S.penalty[k]; save(); return true; } return false; }
+  function clearOldestPenalty() {
+    const keys = Object.keys(S.penalty || {}).sort((a, b) => S.penalty[a].at - S.penalty[b].at);
+    return keys.length ? (clearPenalty(keys[0]), true) : false;
   }
   function checkPlan() {
     const d = daily();
@@ -371,7 +396,7 @@
       case "welcome": return viewOnboarding();
       case "lesson": return startLesson(+parts[1], +parts[2]);
       case "talk": return viewTalk(+parts[1]);
-      case "practice": return startReview(parts[1] === "mistakes");
+      case "practice": return parts[1] === "penalty" ? startPenalty() : startReview(parts[1] === "mistakes");
       case "placement": return startPlacement();
       case "exam": return startExam(parts[1]);
       case "sounds": return viewSounds();
@@ -397,7 +422,7 @@
     return `<div class="stats">
       <span class="stat fire ${st ? "" : "off"}" title="Серія днів"><span class="ico">🔥</span>${st}</span>
       <span class="stat xp" title="Сказано вголос сьогодні"><span class="ico">🎤</span>${daily().said}</span>
-      <span class="stat plan" title="Щоденний план"><span class="ico">✅</span>${planTasks().filter((x) => x.done).length}/4</span>
+      <span class="stat plan" title="Щоденний план"><span class="ico">✅</span>${planTasks().filter((x) => x.done).length}/${planTasks().length}</span>
     </div>`;
   }
   function navHtml(active) {
@@ -407,9 +432,9 @@
   function goalCard() {
     const tasks = planTasks(); const doneN = tasks.filter((x) => x.done).length;
     return `<div class="card plan-card">
-      <div class="row spread"><h3>Мій план на сьогодні</h3><span class="muted" style="font-weight:800">${doneN}/4</span></div>
+      <div class="row spread"><h3>Мій план на сьогодні</h3><span class="muted" style="font-weight:800">${doneN}/${tasks.length}</span></div>
       ${tasks.map((x) => `<a class="plan-task ${x.done ? "done" : ""}" href="${x.href}"><span class="pt-check">${x.done ? "✓" : x.icon}</span><span class="pt-label">${esc(x.label)}${x.info ? `<small>${esc(x.info)}</small>` : ""}</span>${!x.done && x.pct !== undefined ? `<span class="pt-bar"><i style="width:${clamp(x.pct * 100, 0, 100)}%"></i></span>` : ""}</a>`).join("")}
-      <p class="muted" style="margin:10px 0 0;font-weight:600;font-size:14px">${doneN === 4 ? "План виконано! 🎉 Серія росте." : "Виконай усі 4 пункти — і день зарахується в серію 🔥. Помилки нічого не забирають."}</p>
+      <p class="muted" style="margin:10px 0 0;font-weight:600;font-size:14px">${doneN === tasks.length ? "План виконано! 🎉 Серія росте." : "Виконай усі пункти — і день зарахується в серію 🔥. Кожна помилка — штрафна фраза: скажи її правильно вголос."}</p>
     </div>`;
   }
   function shell(active, inner, asideExtra = "") {
@@ -747,7 +772,8 @@
         const xp = (l === 2 ? 15 : 10) + (res.mistakes === 0 ? 5 : 0);
         addXp(xp);
         save();
-        finishScreen({ res, title: res.mistakes === 0 ? "Ідеальний урок!" : "Урок пройдено!", note: first && l === 1 ? "Відкрито рольовий діалог цього розділу 🎭" : res.mistakes ? `Помилки (${res.mistakes}) — це нормально: ці фрази чекають у «Роботі над помилками».` : "" });
+        const bonus = res.mistakes === 0 && clearOldestPenalty();
+        finishScreen({ res, title: res.mistakes === 0 ? "Ідеальний урок!" : "Урок пройдено!", note: bonus ? "Урок без помилок — одну штрафну фразу знято 🎁" : first && l === 1 ? "Відкрито рольовий діалог цього розділу 🎭" : res.mistakes ? `Помилок: ${res.mistakes}. Штрафні фрази: ${penaltyCount()} — скажи їх правильно вголос, щоб зарахувати день.` : "" });
       }
     });
   }
@@ -783,6 +809,49 @@
         save();
         finishScreen({ res, counts: "review", title: "Повторення завершено!", note: "Повторення — це те, що переводить фрази в довготривалу пам'ять." });
       }
+    });
+  }
+
+  // Under a wrong answer: offer to say the correct phrase aloud right away to cancel the penalty.
+  function penaltyBox(fb, k, en) {
+    const box = document.createElement("div");
+    box.className = "pen-box";
+    const mic = canListen && !micOff();
+    box.innerHTML = `<div>⚖️ <b>Штрафна фраза:</b> ${esc(en)}</div>
+      ${mic ? `<div class="pen-row"><button class="btn ok pen-say" type="button">🎤 Скажи правильно — зніми штраф</button><span class="pen-st"></span></div>`
+        : `<div class="pen-st">Закрий її сьогодні в «Штрафних фразах», інакше план дня не зарахується.</div>`}`;
+    fb.appendChild(box);
+    const btn = $(".pen-say", box), st = $(".pen-st", box);
+    if (!btn) return;
+    btn.onclick = () => {
+      if ("speechSynthesis" in window) speechSynthesis.cancel();
+      btn.disabled = true; st.textContent = "Слухаю…";
+      listen({
+        onFinal: (alts) => {
+          const best = alts.map((t) => ({ t, s: sim(t, en) })).sort((a, b) => b.s - a.s)[0];
+          if (best && best.s >= 0.75) {
+            clearPenalty(k); logSaid(); sfx("ok");
+            btn.remove(); st.textContent = "✅ Сказано правильно — штраф знято!";
+            const sn = $("#saidNow"); if (sn) sn.textContent = daily().said;
+          } else { st.textContent = `Почуто «${best ? best.t : ""}». Спробуй ще раз.`; }
+        },
+        onError: (err) => { st.textContent = err === "not-allowed" ? `Немає доступу до мікрофона. ${MIC_HELP}` : "Не вдалося розпізнати. Спробуй ще раз."; },
+        onEnd: () => { if (btn.isConnected) btn.disabled = false; }
+      });
+    };
+  }
+
+  function startPenalty() {
+    const keys = Object.keys(S.penalty || {}).sort((a, b) => S.penalty[a].at - S.penalty[b].at).slice(0, 10);
+    if (!keys.length) { toast("Штрафних фраз немає 🎉"); return go("#/review"); }
+    const mic = canListen && !micOff();
+    const items = keys.map((k) => {
+      const e = S.penalty[k];
+      return { type: mic ? "speak" : "type", p: { en: e.en, uk: e.uk || "Штрафна фраза", unit: null }, onOk: () => clearPenalty(k) };
+    });
+    runSession({
+      kind: "penalty", items, color: "#FF4B4B",
+      onFinish: (res) => finishScreen({ res, counts: "review", title: "Штрафні фрази відпрацьовано!", note: penaltyCount() ? `Лишилось штрафних фраз: ${penaltyCount()}` : "Штрафів більше немає 🎉" })
     });
   }
 
@@ -893,6 +962,7 @@
         done++;
         if (!retried.has(it)) { firstTry++; results.push({ it, ok: true }); }
         if (it.mistake && it.p) delete S.mistakes[it.p.id];
+        if (it.onOk) it.onOk();
         if (it.srs) srsResult(it.p.id, true);
         foot.className = "lesson-foot ok";
         fb.innerHTML = `<div class="badge">✅</div><div><h4>${pick(["Чудово!", "Супер!", "Так тримати!", "Ідеально!", "Саме так!"])}</h4>${r.note ? `<div class="fb-text">${esc(r.note)}</div>` : ""}${r.why ? `<div class="fb-why">${esc(r.why)}</div>` : ""}</div>`;
@@ -912,6 +982,13 @@
         mainBtn.className = "btn bad";
         if (r.speak) say(r.speak);
         $$("[data-say]", fb).forEach((b) => b.onclick = () => say(b.dataset.say));
+        // The correct answer becomes a penalty phrase (not during tests and exams).
+        if (!["test", "exam", "penalty"].includes(kind)) {
+          const penEn = r.speak || (it.p && it.p.en) || it.en || (it.w && it.w[0]) || "";
+          const penUk = it.ctx ? (it.ctx.uk || "") : (it.p && it.p.uk) || (it.d && it.d.uk) || (it.w && it.w[1]) || (it.r ? `Відповідь на «${it.r.they}»` : "");
+          const k = addPenalty(penEn, penUk);
+          if (k) penaltyBox(fb, k, penEn);
+        }
       }
       const sn = $("#saidNow"); if (sn) sn.textContent = daily().said;
       setProgress();
@@ -1299,7 +1376,7 @@
         <div class="fstat" style="--c:#2BB673"><div class="h">Точність</div><div class="v">🎯 ${res.accuracy}%</div></div>
         <div class="fstat" style="--c:#1CB0F6"><div class="h">Час</div><div class="v">⏱ ${mm}:${ss}</div></div>
       </div>
-      ${justCompleted ? `<p style="font-weight:900;color:var(--ok-dark);font-size:20px;margin:0">🎉 План на сьогодні виконано! Серія: ${streakNow()} 🔥</p>` : `<p class="muted" style="font-weight:800;margin:0">План на сьогодні: ${doneN}/4 · ${esc((tasks.find((x) => !x.done) || {}).label || "")}</p>`}
+      ${justCompleted ? `<p style="font-weight:900;color:var(--ok-dark);font-size:20px;margin:0">🎉 План на сьогодні виконано! Серія: ${streakNow()} 🔥</p>` : `<p class="muted" style="font-weight:800;margin:0">План на сьогодні: ${doneN}/${tasks.length} · ${esc((tasks.find((x) => !x.done) || {}).label || "")}</p>`}
       <div class="lesson-foot"><div class="foot-inner"><span></span><button class="btn" id="cont">Продовжити</button></div></div>
     </div>`;
     const b = $("#cont"); b.focus(); b.onclick = () => go("#/");
@@ -1883,6 +1960,7 @@
     const html = `<h1 class="page-title">Повторення 🔁</h1>
       <p class="page-sub">Інтервальне повторення: кожна фраза повертається через 1, 2, 4, 8, 16 днів. Помилився — інтервал починається спочатку.</p>
       <div class="card" style="margin-bottom:22px"><div class="row spread"><div><h3 style="margin:0">${due.length ? `${due.length} фраз чекають` : "Усе повторено ✨"}</h3><span class="muted" style="font-weight:600">Вивчено фраз: ${ids.length}</span></div><a class="btn accent" href="#/practice">Почати</a></div></div>
+      <div class="card pen-card" style="margin-bottom:22px"><div class="row spread"><div><h3 style="margin:0">⚖️ Штрафні фрази: ${penaltyCount()}</h3><span class="muted" style="font-weight:600">${penaltyCount() ? "Кожна помилка стає штрафною фразою. Скажи її правильно вголос — і штраф знято. Поки є штрафи, план дня не зараховується." : "Штрафів немає. Урок без помилок знімає одну штрафну фразу."}</span>${penaltyCount() ? `<div class="pen-list">${Object.values(S.penalty).slice(0, 6).map((e) => `<span class="tile" style="cursor:default">${esc(e.en)}</span>`).join("")}</div>` : ""}</div><a class="btn ${penaltyCount() ? "bad" : "ghost"}" href="#/practice/penalty">Відпрацювати</a></div></div>
       <div class="card" style="margin-bottom:22px"><div class="row spread"><div><h3 style="margin:0">🎯 Робота над помилками</h3><span class="muted" style="font-weight:600">${Object.keys(S.mistakes).length ? `Фраз, у яких ти помилявся: ${Object.keys(S.mistakes).length}. Правильна відповідь прибирає фразу зі списку.` : "Поки помилок немає."}</span></div><a class="btn ${Object.keys(S.mistakes).length ? "bad" : "ghost"}" href="#/practice/mistakes">Тренувати</a></div></div>
       ${ids.length ? `<div class="phrase-list">${rows}</div>` : `<p class="muted" style="font-weight:700">Тут з'являться фрази після першого уроку.</p>`}`;
     shell("review", html);
