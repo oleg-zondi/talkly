@@ -526,3 +526,16 @@ html { -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
 .pen-card { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); }
 .pen-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .pen-list .tile { font-size: 14px; padding: 4px 10px; }
+
+/* ---------- Word hints & mistake explanations ---------- */
+.hw { cursor: pointer; border-bottom: 2px dotted color-mix(in srgb, var(--primary) 55%, transparent); }
+.hw:hover { background: var(--primary-soft); border-radius: 4px; }
+.msg.me .hw { border-bottom-color: rgba(255,255,255,.6); }
+.msg.me .hw:hover { background: rgba(255,255,255,.18); }
+.hint-pop { position: absolute; z-index: 70; max-width: 300px; background: var(--text); color: var(--bg); padding: 8px 12px; border-radius: 12px; font-weight: 700; font-size: 15px; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
+.hint-pop .muted { color: inherit; opacity: .75; }
+.why-box { margin-top: 10px; padding: 8px 12px; border-radius: 12px; background: var(--bg); color: var(--text); font-size: 14px; font-weight: 600; max-height: 32vh; overflow-y: auto; }
+.why-box summary { cursor: pointer; font-weight: 900; }
+.why-box ul { margin: 6px 0 0; padding-left: 18px; }
+.why-box li { margin: 4px 0; }
+@media (max-width: 860px) { .feedback { max-height: 48vh; overflow-y: auto; } }

@@ -87,6 +87,120 @@
     });
   });
   const WORDS = (window.WORDS || []).filter((w) => w.length === 2 && /^[a-z]+$/.test(w[0]));
+  Object.keys(window.DRILLS || {}).forEach((uid) => (window.DRILLS[uid] || []).forEach((d) => { d.unit = uid; }));
+
+  /* ---------- Word hints: tap any English word to see its meaning (like Duolingo) ---------- */
+  const WMAP = new Map(WORDS.map(([en, uk]) => [en, uk]));
+  const EXTRA_WORDS = {
+    "i'm": "я (є) — I am", "you're": "ти/ви (є) — you are", "it's": "це (є) — it is", "that's": "це (є) — that is",
+    "don't": "не (do not)", "doesn't": "не (does not)", "didn't": "не (минулий час, did not)", "can't": "не можу (cannot)",
+    "won't": "не буду (will not)", "i'll": "я буду / я зроблю (I will)", "i'd": "я б (I would)", "i've": "я маю / я вже (I have)",
+    "let's": "давай(те) (let us)", "what's": "що (є) — what is", "how's": "як (є) — how is", "there's": "є, там є (there is)",
+    "isn't": "не є (is not)", "aren't": "не є (are not)", "wasn't": "не був (was not)", "we're": "ми (є) — we are",
+    "they're": "вони (є) — they are", "he's": "він (є)", "she's": "вона (є)", "wanna": "хочу (want to)", "gonna": "збираюся (going to)",
+    "gotta": "мушу (got to)", "ok": "окей", "hey": "привіт, гей", "hi": "привіт", "yeah": "ага, так", "wi-fi": "вайфай"
+  };
+  function wordMeaning(raw) {
+    const w = String(raw).toLowerCase().replace(/[’‘]/g, "'").replace(/^[^a-z']+|[^a-z']+$/g, "");
+    if (!w) return null;
+    if (EXTRA_WORDS[w]) return { w, uk: EXTRA_WORDS[w] };
+    if (WMAP.has(w)) return { w, uk: WMAP.get(w) };
+    const base = (b, how) => (WMAP.has(b) ? { w, uk: `${WMAP.get(b)} (${how} від «${b}»)` } : null);
+    return (w.endsWith("ies") && base(w.slice(0, -3) + "y", "форма")) || (w.endsWith("es") && base(w.slice(0, -2), "форма"))
+      || (w.endsWith("s") && base(w.slice(0, -1), "форма")) || (w.endsWith("ed") && (base(w.slice(0, -2), "минулий час") || base(w.slice(0, -1), "минулий час")))
+      || (w.endsWith("ing") && (base(w.slice(0, -3), "форма -ing") || base(w.slice(0, -3) + "e", "форма -ing")))
+      || (w.endsWith("'s") && base(w.slice(0, -2), "присвійна форма")) || null;
+  }
+  // Escapes text and wraps each English word into a tappable hint.
+  function hintable(text) {
+    return String(text).split(/([A-Za-z][A-Za-z'’-]*)/).map((part, i) => (i % 2 ? `<span class="hw" data-w="${esc(part)}">${esc(part)}</span>` : esc(part))).join("");
+  }
+  let hintPop = null;
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest && e.target.closest(".hw");
+    if (!t) { if (hintPop) { hintPop.remove(); hintPop = null; } return; }
+    e.stopPropagation();
+    const m = wordMeaning(t.dataset.w);
+    if (hintPop) hintPop.remove();
+    hintPop = document.createElement("div");
+    hintPop.className = "hint-pop";
+    hintPop.innerHTML = `<b>${esc(t.dataset.w)}</b> ${m ? `— ${esc(m.uk)}` : `<span class="muted">— цього слова ще немає в словнику; дивись переклад усієї фрази</span>`}`;
+    document.body.appendChild(hintPop);
+    const r = t.getBoundingClientRect();
+    hintPop.style.left = `${Math.max(8, Math.min(window.innerWidth - hintPop.offsetWidth - 8, r.left + window.scrollX))}px`;
+    hintPop.style.top = `${r.bottom + window.scrollY + 6}px`;
+    say(t.dataset.w);
+  }, true);
+
+  /* ---------- «Чому неправильно»: explain the learner's mistake ----------
+   * Compares the answer with the correct one word by word and adds short rules for the
+   * mistakes Ukrainian speakers make most often (articles, to be, do/does, -s, word order…). */
+  const RULES = {
+    article: "Артиклі: перед іменником в однині зазвичай стоїть a/an (якийсь) або the (конкретний). В українській їх немає, тому їх легко пропустити.",
+    be: "«Бути» (am/is/are) в англійській не пропускають: «Я з Києва» = I am from Kyiv. Але перед звичайним дієсловом am/is/are не ставлять: I work, не I am work.",
+    aux: "У питаннях і запереченнях Present/Past Simple потрібне допоміжне do/does/did: Do you work? I don't know. Did you go? Після do/does/did дієслово стоїть у початковій формі: Did you have…? (не had), Does she work? (не works).",
+    s3: "Для he/she/it у Present Simple до дієслова додається -s: she works, he likes. Після does/doesn't -s не буде: does she work?",
+    plural: "Множина іменників зазвичай з -s: one ticket → two tickets.",
+    past: "Минулий час: правильні дієслова + -ed (worked), неправильні мають свою форму (go → went, have → had).",
+    to: "Частка to перед дієсловом після want, need, like, try тощо: I want to go. Після can/must/should to не ставлять: I can go.",
+    prep: "Прийменники (in, on, at, for, to…) часто не збігаються з українськими. Запам'ятовуй їх у складі фрази: at six, on Monday, in the morning.",
+    pron: "Підмет-займенник в англійській не пропускається: «Думаю, так» = I think so; «Йду» = I'm going.",
+    will: "Майбутній час і ввічливі прохання: will / would / 'll. «Я візьму» = I'll have.",
+    order: "Порядок слів у реченні фіксований: хто → що робить → що/кого → де → коли. «I drink coffee at home every morning».",
+    question: "У питанні допоміжне дієслово стоїть перед підметом: Are you…? Do you…? Can I…? What time is it?",
+    age: "Вік в англійській — через «бути», а не «мати»: I'm thirty (years old). «I have thirty years» — типова калька з української.",
+    irregular: "Це неправильне дієслово: минулий час має власну форму, а не -ed. Найчастіші: go → went, have → had, see → saw, get → got, do → did, come → came, say → said, buy → bought."
+  };
+  const IRREG = { go: "went", have: "had", has: "had", see: "saw", get: "got", do: "did", come: "came", take: "took", make: "made", say: "said", buy: "bought", eat: "ate", drink: "drank", meet: "met", think: "thought", catch: "caught", leave: "left", feel: "felt", know: "knew", tell: "told", find: "found", give: "gave", write: "wrote", speak: "spoke", begin: "began", run: "ran", sit: "sat", stand: "stood", lose: "lost", pay: "paid", send: "sent", spend: "spent", sleep: "slept", win: "won", wear: "wore", break: "broke", choose: "chose", forget: "forgot", bring: "brought", teach: "taught", fly: "flew", hear: "heard", keep: "kept", put: "put", cut: "cut", let: "let", is: "was", are: "were", am: "was" };
+  const RULE_OF = (w) => {
+    if (["a", "an", "the"].includes(w)) return "article";
+    if (["am", "is", "are", "was", "were", "be", "been"].includes(w)) return "be";
+    if (["do", "does", "did"].includes(w)) return "aux";
+    if (["will", "would", "shall"].includes(w)) return "will";
+    if (w === "to") return "to";
+    if (["in", "on", "at", "for", "with", "from", "of", "by", "about", "into", "up", "out", "off"].includes(w)) return "prep";
+    if (["i", "you", "he", "she", "it", "we", "they", "me", "him", "her", "us", "them"].includes(w)) return "pron";
+    return null;
+  };
+  function multisetDiff(a, b) { const m = new Map(); b.forEach((w) => m.set(w, (m.get(w) || 0) + 1)); return a.filter((w) => { const n = m.get(w) || 0; if (n) { m.set(w, n - 1); return false; } return true; }); }
+  function explainMistake(r) {
+    const out = []; const rules = new Set();
+    if (r.mode === "sentence" || r.mode === "typed") {
+      const u = norm(r.user || ""), c = norm(r.answer || "");
+      if (!u.length) return [];
+      const missing = multisetDiff(c, u), extra = multisetDiff(u, c);
+      if (!missing.length && !extra.length && u.join(" ") !== c.join(" ")) {
+        out.push("Усі слова правильні, але порядок інший.");
+        rules.add(/\?\s*$/.test(r.answer) ? "question" : "order");
+      }
+      // typos: an extra word that is very close to a missing one
+      const typos = [];
+      if (r.mode === "typed") extra.slice().forEach((x) => { const m = missing.find((y) => lev(x, y) <= Math.max(1, Math.floor(y.length / 4))); if (m) { typos.push(`«${x}» → «${m}»`); missing.splice(missing.indexOf(m), 1); extra.splice(extra.indexOf(x), 1); } });
+      if (typos.length) out.push(`Описка: ${typos.join(", ")}.`);
+      // -s endings
+      missing.slice().forEach((m) => { const x = extra.find((e) => e + "s" === m || e === m + "s" || e + "es" === m || e === m + "es"); if (x) { out.push(`Закінчення: «${x}» → «${m}».`); rules.add(m.endsWith("s") && !["is", "was", "does", "has"].includes(m) ? (["he", "she", "it"].some((p) => c.includes(p)) ? "s3" : "plural") : "s3"); missing.splice(missing.indexOf(m), 1); extra.splice(extra.indexOf(x), 1); } });
+      missing.slice().forEach((m) => { const x = extra.find((e) => m.endsWith("ed") && (e + "ed" === m || e + "d" === m)); if (x) { out.push(`Час дієслова: «${x}» → «${m}».`); rules.add("past"); missing.splice(missing.indexOf(m), 1); extra.splice(extra.indexOf(x), 1); } });
+      // irregular verbs: go ↔ went, have ↔ had…
+      missing.slice().forEach((m) => { const x = extra.find((e) => IRREG[e] === m || IRREG[m] === e); if (x) { out.push(`Форма дієслова: «${x}» → «${m}».`); rules.add(IRREG[m] === x && c.some((w) => ["did", "do", "does"].includes(w)) ? "aux" : "irregular"); missing.splice(missing.indexOf(m), 1); extra.splice(extra.indexOf(x), 1); } });
+      // «I have 30 years» instead of «I'm 30»
+      if ((extra.includes("have") || extra.includes("has")) && c.includes("old") && (missing.includes("am") || missing.includes("is") || missing.includes("are"))) rules.add("age");
+      if (missing.length) out.push(`Пропущено: ${missing.map((w) => `«${w}»`).join(", ")}.`);
+      if (extra.length) out.push(`Зайве: ${extra.map((w) => `«${w}»`).join(", ")}.`);
+      missing.forEach((w) => { const k = RULE_OF(w); if (k) rules.add(k); });
+      extra.forEach((w) => { const k = RULE_OF(w); if (k) rules.add(k); });
+      if (extra.some((w) => ["am", "is", "are"].includes(w))) rules.add("be");
+    } else if (r.mode === "word" && r.user && r.want) {
+      const a = wordMeaning(r.user), b = wordMeaning(r.want);
+      out.push(`Ти обрав «${r.user}»${a ? ` (${a.uk})` : ""}, а тут потрібне «${r.want}»${b ? ` (${b.uk})` : ""}.`);
+      const k = RULE_OF(String(r.want).toLowerCase().replace(/^'/, "")) || RULE_OF(String(r.user).toLowerCase());
+      if (k) rules.add(k);
+    } else if (r.picked && r.picked.en) {
+      out.push(`Обраний варіант — це переклад фрази «${r.picked.en}».`);
+    }
+    rules.forEach((k) => out.push(`📐 ${RULES[k]}`));
+    if (r.rule) { const u = COURSE.find((x) => x.id === r.rule); if (u && u.grammar) out.push(`📖 Правило розділу «${u.title}»: ${u.grammar.title}. ${u.grammar.text}`); }
+    return out;
+  }
   const WORD_SET = 50;
 
   const LESSON_NAMES =["Нові фрази", "Ще фрази", "Закріплення", "Жива розмова"];
@@ -812,6 +926,16 @@
     });
   }
 
+  // Ukrainian translation of the correct answer, when the answer itself is English.
+  function translationOf(it, r) {
+    if (it.type === "listen" || it.type === "wmean" || it.type === "wctxmean" || it.type === "smean") return "";
+    if (it.type === "drill") return it.d && it.d.uk;
+    if (it.type === "reply") return "";
+    if (it.w) return it.ctx ? (it.ctx.uk || "") : it.w[1];
+    if (it.p && it.p.uk && !/^(Твоя репліка|Репліка співрозмовника|Повтори чітко)/.test(it.p.uk) && /[а-яіїєґ]/i.test(it.p.uk)) return it.p.uk;
+    return "";
+  }
+
   // Under a wrong answer: offer to say the correct phrase aloud right away to cancel the penalty.
   function penaltyBox(fb, k, en) {
     const box = document.createElement("div");
@@ -820,7 +944,7 @@
     box.innerHTML = `<div>⚖️ <b>Штрафна фраза:</b> ${esc(en)}</div>
       ${mic ? `<div class="pen-row"><button class="btn ok pen-say" type="button">🎤 Скажи правильно — зніми штраф</button><span class="pen-st"></span></div>`
         : `<div class="pen-st">Закрий її сьогодні в «Штрафних фразах», інакше план дня не зарахується.</div>`}`;
-    fb.appendChild(box);
+    (fb.querySelector(":scope > div:last-child") || fb).appendChild(box);
     const btn = $(".pen-say", box), st = $(".pen-st", box);
     if (!btn) return;
     btn.onclick = () => {
@@ -965,7 +1089,8 @@
         if (it.onOk) it.onOk();
         if (it.srs) srsResult(it.p.id, true);
         foot.className = "lesson-foot ok";
-        fb.innerHTML = `<div class="badge">✅</div><div><h4>${pick(["Чудово!", "Супер!", "Так тримати!", "Ідеально!", "Саме так!"])}</h4>${r.note ? `<div class="fb-text">${esc(r.note)}</div>` : ""}${r.why ? `<div class="fb-why">${esc(r.why)}</div>` : ""}</div>`;
+        const trOk = translationOf(it, r);
+        fb.innerHTML = `<div class="badge">✅</div><div><h4>${pick(["Чудово!", "Супер!", "Так тримати!", "Ідеально!", "Саме так!"])}</h4>${r.note ? `<div class="fb-text">${esc(r.note)}</div>` : ""}${trOk ? `<div class="fb-why">🇺🇦 ${esc(trOk)}</div>` : ""}${r.why ? `<div class="fb-why">${esc(r.why)}</div>` : ""}</div>`;
         mainBtn.className = "btn ok";
         if (r.speak) say(r.speak);
       } else {
@@ -978,7 +1103,10 @@
         if (retry && !retried.has(it)) { retried.add(it); queue.push(it); }
         else { done++; }
         foot.className = "lesson-foot bad";
-        fb.innerHTML = `<div class="badge">❌</div><div><h4>${esc(r.title || "Неправильно")}</h4><div class="fb-text">Правильна відповідь: ${esc(r.answer || "")} ${r.speak ? `<button class="inline-play" data-say="${esc(r.speak)}" aria-label="Прослухати">${ICON.speaker}</button>` : ""}</div>${r.why ? `<div class="fb-why">${esc(r.why)}</div>` : ""}</div>`;
+        const trBad = translationOf(it, r);
+        const expl = explainMistake(r);
+        fb.innerHTML = `<div class="badge">❌</div><div><h4>${esc(r.title || "Неправильно")}</h4><div class="fb-text">Правильна відповідь: ${esc(r.answer || "")} ${r.speak ? `<button class="inline-play" data-say="${esc(r.speak)}" aria-label="Прослухати">${ICON.speaker}</button>` : ""}</div>${trBad ? `<div class="fb-why">🇺🇦 ${esc(trBad)}</div>` : ""}${r.why ? `<div class="fb-why">${esc(r.why)}</div>` : ""}
+          ${expl.length ? `<details class="why-box" open><summary>🔍 Чому неправильно</summary><ul>${expl.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>` : ""}</div>`;
         mainBtn.className = "btn bad";
         if (r.speak) say(r.speak);
         $$("[data-say]", fb).forEach((b) => b.onclick = () => say(b.dataset.say));
@@ -1032,7 +1160,7 @@
         <div class="ex-kicker">✨ Нова фраза</div>
         <div class="phrase-card">
           ${playButtons(p.en)}
-          <p class="big-en">${esc(p.en)}</p>
+          <p class="big-en">${hintable(p.en)}</p>
           <div class="big-uk">${esc(p.uk)}</div>
           ${p.book ? `<div class="textbook">📕 У підручнику: <s>${esc(p.book)}</s></div>` : ""}
           ${p.note ? `<div class="note"><b>💡 Як насправді:</b> ${esc(p.note)}</div>` : ""}
@@ -1047,7 +1175,7 @@
       const opts = shuffle([p, ...otherPhrases(p, 2)]);
       root.innerHTML = `<div><div class="ex-kicker">🎧 Аудіювання</div><h2 class="ex-title">Що означає ця фраза?</h2>${playButtons(p.en)}${optionsHtml(opts.map((o) => o.uk))}</div>`;
       const sel = bindOptions(root, api);
-      return { check: () => ({ ok: opts[sel()] === p, answer: p.uk, speak: p.en }) };
+      return { check: () => ({ ok: opts[sel()] === p, answer: p.uk, speak: p.en, picked: opts[sel()], user: opts[sel()].uk }) };
     },
 
     gap(it, root, api) {
@@ -1062,7 +1190,7 @@
         ${optionsHtml(opts)}</div>`;
       const slot = $(".gap-slot", root);
       const sel = bindOptions(root, api, (i) => { slot.textContent = opts[i]; });
-      return { check: () => ({ ok: opts[sel()] === target.toLowerCase(), answer: p.en, speak: p.en }) };
+      return { check: () => ({ ok: opts[sel()] === target.toLowerCase(), answer: p.en, speak: p.en, user: opts[sel()], want: target.toLowerCase(), mode: "word" }) };
     },
 
     build(it, root, api) {
@@ -1083,7 +1211,7 @@
         api.ready(chosen.length > 0);
       };
       draw();
-      return { check: () => ({ ok: normStr(chosen.map((t) => t.w).join(" ")) === normStr(p.en), answer: p.en, speak: p.en }) };
+      return { check: () => ({ ok: normStr(chosen.map((t) => t.w).join(" ")) === normStr(p.en), answer: p.en, speak: p.en, user: chosen.map((t) => t.w).join(" "), mode: "sentence" }) };
     },
 
     type(it, root, api) {
@@ -1097,7 +1225,7 @@
         check: () => {
           const s = sim(ta.value, p.en);
           const exact = normStr(ta.value) === normStr(p.en);
-          return { ok: s >= 0.85, answer: p.en, speak: p.en, note: !exact && s >= 0.85 ? `Майже! Точно: ${p.en}` : "" };
+          return { ok: s >= 0.85, answer: p.en, speak: p.en, user: ta.value, mode: "typed", note: !exact && s >= 0.85 ? `Майже! Точно: ${p.en}` : "" };
         }
       };
     },
@@ -1116,7 +1244,7 @@
       const correct = r.options[0];
       const opts = shuffle(r.options);
       root.innerHTML = `<div><div class="ex-kicker">💬 Відповідь у розмові</div><h2 class="ex-title">Що ти відповіси?</h2>
-        <div class="speaker"><div class="who">🧑</div><div class="bubble">${esc(r.they)} <button class="inline-play" id="rp" aria-label="Прослухати">${ICON.speaker}</button><span class="tr hidden" id="rtr">${esc(r.uk)}</span></div></div>
+        <div class="speaker"><div class="who">🧑</div><div class="bubble">${hintable(r.they)} <button class="inline-play" id="rp" aria-label="Прослухати">${ICON.speaker}</button><span class="tr hidden" id="rtr">${esc(r.uk)}</span></div></div>
         <button class="btn ghost" id="trb" style="min-height:38px;padding:6px 14px;font-size:12px;margin:-10px 0 18px">Показати переклад</button>
         ${optionsHtml(opts)}</div>`;
       $("#rp", root).onclick = () => say(r.they, { voice: 1 });
@@ -1136,7 +1264,7 @@
       const slot = $(".gap-slot", root);
       const sel = bindOptions(root, api, (i) => { slot.textContent = opts[i]; });
       const full = d.q.replace("___", correct).replace(/\s+'/g, "'");
-      return { check: () => ({ ok: opts[sel()] === correct, answer: full, speak: full }) };
+      return { check: () => ({ ok: opts[sel()] === correct, answer: full, speak: full, user: opts[sel()], want: correct, mode: "word", rule: d.unit }) };
     },
 
     wintro(it, root) {
@@ -1144,7 +1272,7 @@
       const ex = wordExample(en);
       root.innerHTML = `<div><div class="ex-kicker">✨ Нове слово · №${WORDS.indexOf(it.w) + 1} за частотою</div>
         <div class="phrase-card">${playButtons(en)}<p class="big-en">${esc(en)}</p><div class="big-uk">${esc(uk)}</div>
-        ${ex ? `<div class="note"><b>Приклад:</b> ${esc(ex)} <button class="inline-play" data-say="${esc(ex)}" aria-label="Прослухати">${ICON.speaker}</button></div>` : ""}</div></div>`;
+        ${ex ? `<div class="note"><b>Приклад:</b> ${hintable(ex)} <button class="inline-play" data-say="${esc(ex)}" aria-label="Прослухати">${ICON.speaker}</button></div>` : ""}</div></div>`;
       $$("[data-say]", root).forEach((b) => b.onclick = () => say(b.dataset.say));
       return null;
     },
@@ -1184,7 +1312,7 @@
 
     sline(it, root) {
       root.innerHTML = `<div><div class="ex-kicker">📖 ${esc(it.d.t)}</div>${storyHistory(it.d, it.k)}
-        <div class="msg ${it.who === "Lin" ? "me" : ""} story-now"><div class="av">${it.who === "Lin" ? "🙂" : "🧑"}</div><div class="bubble"><button class="inline-play" id="sl" aria-label="Прослухати">${ICON.speaker}</button> ${esc(it.en)}</div></div></div>`;
+        <div class="msg ${it.who === "Lin" ? "me" : ""} story-now"><div class="av">${it.who === "Lin" ? "🙂" : "🧑"}</div><div class="bubble"><button class="inline-play" id="sl" aria-label="Прослухати">${ICON.speaker}</button> ${hintable(it.en)}</div></div></div>`;
       $("#sl", root).onclick = () => say(it.en, { voice: storyVoice(it.who) });
       say(it.en, { voice: storyVoice(it.who) });
       return null;
@@ -1296,7 +1424,7 @@
         </div></div>`;
       } else root.innerHTML = `<div><div class="ex-kicker">🎤 Говоріння</div><h2 class="ex-title">Скажи вголос</h2>
         <div class="speaker"><div class="who">${mascot().replace('class="mascot ', 'style="width:64px;height:64px" class="mascot ')}</div>
-        <div class="bubble"><button class="inline-play" id="sp" aria-label="Прослухати">${ICON.speaker}</button> ${esc(p.en)}<span class="tr">${esc(p.uk)}</span></div></div>
+        <div class="bubble"><button class="inline-play" id="sp" aria-label="Прослухати">${ICON.speaker}</button> ${hintable(p.en)}<span class="tr">${esc(p.uk)}</span></div></div>
         <div class="mic-area">
           <button class="mic" id="mic">${ICON.mic}<span id="micl">Натисни й говори</span></button>
           <div class="heard" id="heard"></div>
@@ -1346,7 +1474,7 @@
           if (ok) logSaid();
           return ok
             ? { ok: true, note: best.s >= 0.95 ? "Звучить чисто! 🎯" : `Зараховано (${Math.round(best.s * 100)}% збігу)`, speak: "" }
-            : { ok: false, title: "Майже! Спробуй уважніше", answer: p.en, speak: p.en, why: best ? `Почуто: «${best.text}»` : "" };
+            : { ok: false, title: "Майже! Спробуй уважніше", answer: p.en, speak: p.en, why: best ? `Почуто: «${best.text}».${(() => { const heard = new Set(norm(best.text)); const miss = tokens(p.en).filter((w) => !norm(w).every((x) => heard.has(x))); return miss.length ? ` Не розпізнано: ${miss.map((w) => `«${w}»`).join(", ")} — послухай ці слова повільно 🐢 і повтори, чітко вимовляючи кінці слів.` : ""; })()}` : "Нічого не почуто — говори ближче до мікрофона й трохи голосніше." };
         }
       };
     }
@@ -1433,7 +1561,7 @@
       const text = fillName(line.them);
       const el = document.createElement("div");
       el.className = "msg";
-      el.innerHTML = `<div class="av">${t.avatar}</div><div class="bubble tap" title="Натисни, щоб побачити переклад">${esc(text)} <button class="inline-play" aria-label="Прослухати">${ICON.speaker}</button><span class="tr hidden">${esc(fillName(line.uk))}</span></div>`;
+      el.innerHTML = `<div class="av">${t.avatar}</div><div class="bubble tap" title="Натисни на слово — переклад слова, на репліку — переклад фрази">${hintable(text)} <button class="inline-play" aria-label="Прослухати">${ICON.speaker}</button><span class="tr hidden">${esc(fillName(line.uk))}</span></div>`;
       $(".inline-play", el).onclick = (e) => { e.stopPropagation(); say(text, { voice: ui + 1 }); };
       $(".bubble", el).onclick = () => $(".tr", el).classList.toggle("hidden");
       chat.appendChild(el);
@@ -1767,7 +1895,7 @@
   }
   function storyHistory(d, upto) {
     const from = Math.max(0, upto - 4);
-    return `<div class="chat story-hist">${from > 0 ? `<div class="muted" style="font-weight:700;text-align:center">…</div>` : ""}${d.lines.slice(from, upto).map(([who, en]) => `<div class="msg ${who === "Lin" ? "me" : ""}"><div class="av">${who === "Lin" ? "🙂" : "🧑"}</div><div class="bubble">${esc(en)}</div></div>`).join("")}</div>`;
+    return `<div class="chat story-hist">${from > 0 ? `<div class="muted" style="font-weight:700;text-align:center">…</div>` : ""}${d.lines.slice(from, upto).map(([who, en]) => `<div class="msg ${who === "Lin" ? "me" : ""}"><div class="av">${who === "Lin" ? "🙂" : "🧑"}</div><div class="bubble">${hintable(en)}</div></div>`).join("")}</div>`;
   }
   const storyVoice = (who) => (who === "Lin" ? 0 : 1);
 
@@ -1813,7 +1941,7 @@
         <a class="btn ghost" href="#/dialog/${esc(d.id)}/shadow">🔁 Повторювати (shadowing)</a>
         <a class="btn ghost" href="#/dialog/${esc(d.id)}/type">⌨️ Набрати на слух</a>
       </div>
-      <div class="chat" id="dl">${d.lines.map(([who, en], k) => `<div class="msg ${who === "Lin" ? "me" : ""}" data-k="${k}"><div class="av">${who === "Lin" ? "🙂" : "🧑"}</div><div class="bubble"><button class="inline-play" data-line="${k}" aria-label="Прослухати">${ICON.speaker}</button> <span class="ltext">${esc(en)}</span></div></div>`).join("")}</div>
+      <div class="chat" id="dl">${d.lines.map(([who, en], k) => `<div class="msg ${who === "Lin" ? "me" : ""}" data-k="${k}"><div class="av">${who === "Lin" ? "🙂" : "🧑"}</div><div class="bubble"><button class="inline-play" data-line="${k}" aria-label="Прослухати">${ICON.speaker}</button> <span class="ltext">${hintable(en)}</span></div></div>`).join("")}</div>
       <h3 style="margin:26px 0 8px">🔑 Ключові фрази</h3>
       <div class="phrase-list">${d.kp.map(([en, meaning, tip], k) => {
         const p = d.unit.phrases[k]; const inCourse = p && !p.id.startsWith("dlg:");
@@ -2364,7 +2492,7 @@
   if (Cloud().available) Cloud().onAuth((u) => { onAuth(u); });
 
   // Exposed for automated content checks (see README «Перевірка контенту»).
-  window.__talkly = { passFree, sim, norm, tokens, COURSE, PHRASES, DEDUP, DIALOGS, storyItems };
+  window.__talkly = { passFree, sim, norm, tokens, COURSE, PHRASES, DEDUP, DIALOGS, storyItems, explainMistake, wordMeaning };
 
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
     window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
