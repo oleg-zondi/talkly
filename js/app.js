@@ -218,7 +218,8 @@
     done: {}, srs: {},
     stats: { lessons: 0, talks: 0, spoken: 0, perfect: 0, monologues: 0, words: 0 },
     placed: "A1", exams: {}, sounds: {}, mistakes: {}, monoDone: {}, wsrs: {}, dlgDone: {},
-    sound: true, theme: "auto", micOffUntil: 0, micGranted: false, updatedAt: 0, penalty: {}
+    sound: true, theme: "auto", micOffUntil: 0, micGranted: false, updatedAt: 0, penalty: {},
+    days: {}, bestStreak: 0, typeMode: "tiles"
   });
   /* Accounts: a guest keeps progress under KEY; a signed-in Google account gets its own local
    * copy (KEY:uid) that is synced with the cloud, so every account has separate progress. */
@@ -344,12 +345,47 @@
     const d = daily();
     if (d.complete || !planTasks().every((x) => x.done)) return false;
     d.complete = true;
-    const t = dayNum();
-    if (S.lastDay === t - 1) S.streak += 1; else if (S.lastDay !== t) S.streak = 1;
-    S.lastDay = t;
+    markPracticed(2);
     save();
     return true;
   }
+  /* ---------- Streak & learning days ----------
+   * Like Duolingo, any finished lesson/story/review keeps the streak alive (level 1).
+   * A fully completed daily plan marks the day with a star (level 2). */
+  function markPracticed(level = 1) {
+    const t = dayNum();
+    if (S.lastDay !== t) { S.streak = S.lastDay === t - 1 ? S.streak + 1 : 1; S.lastDay = t; }
+    S.days = S.days || {};
+    S.days[t] = Math.max(S.days[t] || 0, level);
+    S.bestStreak = Math.max(S.bestStreak || 0, S.streak);
+    save();
+  }
+  const learnDays = () => Object.keys(S.days || {}).length;
+  const dayWord = (n) => (n % 10 === 1 && n % 100 !== 11 ? "день" : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? "дні" : "днів");
+  // Week strip (Mon–Sun) and a 5-week calendar of practice days.
+  function weekStrip() {
+    const today = dayNum(); const now = new Date(); const dow = (now.getDay() + 6) % 7; // 0 = Monday
+    const names = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"];
+    return `<div class="week">${names.map((nm, i) => { const d = today - dow + i; const lv = (S.days || {})[d] || 0; return `<div class="wd ${lv ? "on" : ""} ${lv > 1 ? "star" : ""} ${d === today ? "today" : ""} ${d > today ? "future" : ""}"><span>${nm}</span><i>${lv > 1 ? "⭐" : lv ? "🔥" : d > today ? "" : "·"}</i></div>`; }).join("")}</div>`;
+  }
+  function calendarHtml() {
+    const today = dayNum(); const dow = (new Date().getDay() + 6) % 7;
+    const start = today - dow - 28;
+    let cells = "";
+    for (let d = start; d < start + 35; d++) {
+      const lv = (S.days || {})[d] || 0;
+      const date = new Date(d * 86400000);
+      cells += `<div class="cd ${lv ? "on" : ""} ${lv > 1 ? "star" : ""} ${d === today ? "today" : ""} ${d > today ? "future" : ""}" title="${date.getUTCDate()}.${date.getUTCMonth() + 1}">${date.getUTCDate()}</div>`;
+    }
+    return `<div class="cal-head">${["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"].map((x) => `<span>${x}</span>`).join("")}</div><div class="cal">${cells}</div>`;
+  }
+  function streakCard() {
+    const st = streakNow();
+    return `<div class="card streak-card"><div class="row spread"><h3>🔥 ${st} ${dayWord(st)} поспіль</h3><span class="muted" style="font-weight:800">${practicedToday() ? "сьогодні ✓" : "ще не сьогодні"}</span></div>
+      ${weekStrip()}
+      <p class="muted" style="margin:10px 0 0;font-weight:600;font-size:14px">${practicedToday() ? "Серію на сьогодні збережено. ⭐ — день з виконаним планом." : "Пройди будь-яке заняття, щоб продовжити серію."} Усього днів навчання: <b>${learnDays()}</b>.</p></div>`;
+  }
+  const practicedToday = () => !!(S.days && S.days[dayNum()]);
   function logSaid(n = 1) { daily().said += n; S.totals.said += n; save(); }
   function logSpeakMs(ms) { if (ms > 0 && ms < 120000) { daily().speakMs += ms; S.totals.speakMs += ms; } }
   function logActive(ms) { if (ms > 0) { daily().activeMs += Math.min(ms, 45 * 60000); S.totals.activeMs += Math.min(ms, 45 * 60000); } }
@@ -553,7 +589,7 @@
     return `<div class="card plan-card">
       <div class="row spread"><h3>Мій план на сьогодні</h3><span class="muted" style="font-weight:800">${doneN}/${tasks.length}</span></div>
       ${tasks.map((x) => `<a class="plan-task ${x.done ? "done" : ""}" href="${x.href}"><span class="pt-check">${x.done ? "✓" : x.icon}</span><span class="pt-label">${esc(x.label)}${x.info ? `<small>${esc(x.info)}</small>` : ""}</span>${!x.done && x.pct !== undefined ? `<span class="pt-bar"><i style="width:${clamp(x.pct * 100, 0, 100)}%"></i></span>` : ""}</a>`).join("")}
-      <p class="muted" style="margin:10px 0 0;font-weight:600;font-size:14px">${doneN === tasks.length ? "План виконано! 🎉 Серія росте." : "Виконай усі пункти — і день зарахується в серію 🔥. Кожна помилка — штрафна фраза: скажи її правильно вголос."}</p>
+      <p class="muted" style="margin:10px 0 0;font-weight:600;font-size:14px">${doneN === tasks.length ? "План виконано! ⭐ Ідеальний день." : "Для серії 🔥 достатньо одного заняття. Усі пункти — ⭐ ідеальний день. Кожна помилка — штрафна фраза: скажи її правильно вголос."}</p>
     </div>`;
   }
   function shell(active, inner, asideExtra = "") {
@@ -565,6 +601,7 @@
         <main class="main"><div class="main-inner">${inner}</div></main>
         <aside class="aside">
           ${statsHtml()}
+          ${streakCard()}
           ${goalCard()}
           <div class="card">
             <h3>🔁 Повторення</h3>
@@ -691,7 +728,7 @@
   function viewHome() {
     const cur = currentNodeIndex();
     const offsets = [0, 60, 90, 60, 0, -60, -90, -60];
-    let html = `<div class="mobile-goal">${installCard()}${goalCard()}</div>`;
+    let html = `<div class="mobile-goal">${streakCard()}${installCard()}${goalCard()}</div>`;
     let lastLevel = null;
     COURSE.forEach((u, ui) => {
       if (u.level !== lastLevel) {
@@ -772,7 +809,9 @@
   function wordsPool(p) {
     const own = new Set(tokens(p.en).map((w) => w.toLowerCase()));
     const pool = new Set();
-    p.unit.phrases.forEach((q) => { if (q !== p) tokens(q.en).forEach((w) => { if (!own.has(w.toLowerCase())) pool.add(w.toLowerCase()); }); });
+    // Phrases without a unit (dialogue lines, penalties, mistake review) borrow distractors from common words.
+    const src = p.unit && p.unit.phrases ? p.unit.phrases : shuffle(Object.values(PHRASES)).slice(0, 8);
+    src.forEach((q) => { if (q !== p) tokens(q.en).forEach((w) => { if (!own.has(w.toLowerCase())) pool.add(w.toLowerCase()); }); });
     return shuffle(Array.from(pool));
   }
   function otherPhrases(p, n) { return shuffle(p.unit.phrases.filter((q) => q !== p)).slice(0, n); }
@@ -1311,20 +1350,38 @@
       return { check: () => ({ ok: normStr(chosen.map((t) => t.w).join(" ")) === normStr(p.en), answer: p.en, speak: p.en, user: chosen.map((t) => t.w).join(" "), mode: "sentence" }) };
     },
 
+    // Dictation: by default pick the right word tiles (like Duolingo's word bank);
+    // a button switches to typing on the keyboard. The choice is remembered.
     type(it, root, api) {
       const p = it.p;
-      root.innerHTML = `<div><div class="ex-kicker">${it.fix ? "🎯 Робота над помилками · напиши правильно" : "✍️ Диктант"}</div><h2 class="ex-title">Напиши, що чуєш</h2>${playButtons(p.en)}
-        <textarea class="text-answer" id="ta" placeholder="Пиши англійською…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></div>`;
-      const ta = $("#ta", root);
-      setTimeout(() => ta.focus(), 50);
-      ta.oninput = () => api.ready(ta.value.trim().length > 0);
-      return {
-        check: () => {
-          const s = sim(ta.value, p.en);
-          const exact = normStr(ta.value) === normStr(p.en);
-          return { ok: s >= 0.85, answer: p.en, speak: p.en, user: ta.value, mode: "typed", note: !exact && s >= 0.85 ? `Майже! Точно: ${p.en}` : "" };
+      let cur = null;
+      const kicker = it.fix ? "🎯 Робота над помилками · " : "";
+      const switchBtn = (mode) => `<button class="btn ghost mode-switch" type="button">${mode === "tiles" ? "⌨️ Писати з клавіатури" : "🧩 Вибрати плитками"}</button>`;
+      const draw = () => {
+        const mode = S.typeMode === "keyboard" ? "keyboard" : "tiles";
+        api.ready(false);
+        if (mode === "tiles") {
+          cur = RENDER.build(it, root, api, true);
+          const k = $(".ex-kicker", root); if (k) k.textContent = `${kicker}👂 Склади почуте`;
+          root.firstElementChild.insertAdjacentHTML("beforeend", switchBtn(mode));
+        } else {
+          root.innerHTML = `<div><div class="ex-kicker">${kicker}✍️ Диктант</div><h2 class="ex-title">Напиши, що чуєш</h2>${playButtons(p.en)}
+            <textarea class="text-answer" id="ta" placeholder="Пиши англійською…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>${switchBtn(mode)}</div>`;
+          const ta = $("#ta", root);
+          setTimeout(() => ta.focus(), 50);
+          ta.oninput = () => api.ready(ta.value.trim().length > 0);
+          cur = {
+            check: () => {
+              const s = sim(ta.value, p.en);
+              const exact = normStr(ta.value) === normStr(p.en);
+              return { ok: s >= 0.85, answer: p.en, speak: p.en, user: ta.value, mode: "typed", note: !exact && s >= 0.85 ? `Майже! Точно: ${p.en}` : "" };
+            }
+          };
         }
+        $(".mode-switch", root).onclick = () => { S.typeMode = mode === "tiles" ? "keyboard" : "tiles"; save(); draw(); };
       };
+      draw();
+      return { check: () => cur.check() };
     },
 
     natural(it, root, api) {
@@ -1602,6 +1659,8 @@
     logActive(res.seconds * 1000);
     if (counts === "lesson") d.lessons++;
     if (counts === "review") d.review++;
+    const wasPracticed = practicedToday();
+    markPracticed(1);
     const justCompleted = checkPlan();
     save();
     const mm = Math.floor(res.seconds / 60), ss = String(res.seconds % 60).padStart(2, "0");
@@ -1618,7 +1677,8 @@
         ${res.bestRun >= 3 ? `<div class="fstat" style="--c:#FF4B8B"><div class="h">Найкраща серія</div><div class="v">🔥 ${res.bestRun}</div></div>` : ""}
       </div>
       ${res.accuracy >= 80 || justCompleted ? `<div class="confetti" aria-hidden="true">${Array.from({ length: 40 }, (_, i) => `<i style="left:${(i * 37) % 100}%;background:${["#7C5CFF", "#FF9F1C", "#2BB673", "#1CB0F6", "#FF4B8B"][i % 5]};animation-duration:${1.8 + (i % 7) * 0.25}s;animation-delay:${(i % 10) * 0.08}s"></i>`).join("")}</div>` : ""}
-      ${justCompleted ? `<p style="font-weight:900;color:var(--ok-dark);font-size:20px;margin:0">🎉 План на сьогодні виконано! Серія: ${streakNow()} 🔥</p>` : `<p class="muted" style="font-weight:800;margin:0">План на сьогодні: ${doneN}/${tasks.length} · ${esc((tasks.find((x) => !x.done) || {}).label || "")}</p>`}
+      ${!wasPracticed ? `<div class="streak-up"><span class="flame">🔥</span><div><b>${streakNow()} ${dayWord(streakNow())} поспіль!</b><span>${streakNow() === 1 ? "Серію розпочато — повертайся завтра, щоб її продовжити." : "Серію продовжено. Так тримати!"}</span></div></div>` : ""}
+      ${justCompleted ? `<p style="font-weight:900;color:var(--ok-dark);font-size:20px;margin:0">⭐ План на сьогодні виконано — ідеальний день!</p>` : `<p class="muted" style="font-weight:800;margin:0">🔥 Серія: ${streakNow()} · План дня: ${doneN}/${tasks.length} · ${esc((tasks.find((x) => !x.done) || {}).label || "")}</p>`}
       <div class="lesson-foot"><div class="foot-inner"><span></span><button class="btn" id="cont">Продовжити</button></div></div>
     </div>`;
     const b = $("#cont"); b.focus(); b.onclick = () => go("#/");
@@ -1716,7 +1776,7 @@
         <div class="task-tools">
           ${canListen && !micOff() ? `<button class="btn" id="tmic">${ICON.mic.replace("<svg", '<svg width="20" height="20"')} Сказати</button>` : ""}
           <button class="btn ghost" id="ttype">⌨️ Написати</button>
-          <button class="btn ghost" id="thelp">💡 Підказка</button>
+          <button class="btn accent" id="thelp">🧩 Вибрати варіант</button>
         </div>
         <div id="tzone"></div>
       </div>`;
@@ -1940,7 +2000,7 @@
       const first = !S.monoDone[`${level}-${i}`];
       if (enough) { S.monoDone[`${level}-${i}`] = true; S.stats.monologues++; S.stats.words += n; addXp(15); }
       if (spokenMs) { logSpeakMs(Math.min(spokenMs, 119000)); logSaid(Math.max(1, sentences.length)); }
-      logActive(Date.now() - monoStart); daily().lessons++; checkPlan(); save();
+      logActive(Date.now() - monoStart); daily().lessons++; markPracticed(1); checkPlan(); save();
       save();
       sfx(enough ? "done" : "bad");
       $("#fbm").innerHTML = `<div class="card" style="margin-top:18px">
@@ -2247,7 +2307,10 @@
         <div class="goal-bar" style="height:12px;margin-top:6px"><i style="width:${clamp((S.totals.activeMs / 3600000 / 350) * 100, 0.5, 100)}%;background:var(--ok)"></i></div>
       </div>
       <div class="big-stats">
-        <div class="big-stat"><span class="e">🔥</span><div><b>${streakNow()}</b><span>Днів підряд з виконаним планом</span></div></div>
+        <div class="big-stat"><span class="e">🔥</span><div><b>${streakNow()}</b><span>Серія (днів поспіль)</span></div></div>
+        <div class="big-stat"><span class="e">📅</span><div><b>${learnDays()}</b><span>Усього днів навчання</span></div></div>
+        <div class="big-stat"><span class="e">🏅</span><div><b>${Math.max(S.bestStreak || 0, streakNow())}</b><span>Найдовша серія</span></div></div>
+        <div class="big-stat"><span class="e">⭐</span><div><b>${Object.values(S.days || {}).filter((v) => v > 1).length}</b><span>Ідеальних днів (план)</span></div></div>
         <div class="big-stat"><span class="e">🎤</span><div><b>${S.totals.said}</b><span>Фраз сказано вголос</span></div></div>
         <div class="big-stat"><span class="e">🗣️</span><div><b>${Math.round(S.totals.speakMs / 60000)} хв</b><span>Говоріння в мікрофон</span></div></div>
         <div class="big-stat"><span class="e">💬</span><div><b>${Object.values(S.srs).filter((r) => r.box >= 3).length}/${learned}</b><span>Фраз закріплено / вивчено</span></div></div>
@@ -2257,6 +2320,7 @@
         <div class="big-stat"><span class="e">🎙️</span><div><b>${S.stats.monologues || 0}</b><span>Монологів</span></div></div>
         <div class="big-stat"><span class="e">🧭</span><div><b>${S.placed || "A1"}</b><span>Стартовий рівень</span></div></div>
       </div>
+      <div class="card" style="margin-bottom:14px"><h3>📅 Календар навчання</h3><p class="muted" style="margin:0 0 10px;font-weight:600;font-size:14px">🔥 — день із заняттям, ⭐ — день з виконаним планом. Останні 5 тижнів.</p>${calendarHtml()}</div>
       <div class="card" style="margin-bottom:14px"><h3>✅ Я можу англійською…</h3>
         <p class="muted" style="margin:0 0 10px;font-weight:600;font-size:14px">Вміння зараховується, коли ти проходиш живу розмову розділу.</p>
         <div class="cando">${COURSE.map((u) => { const ok = !!S.done[`${u.id}-3`]; return `<div class="cando-item ${ok ? "on" : ""}"><span>${ok ? "✅" : "⬜"}</span><span>${u.icon} ${esc(u.sub)}</span><small>${u.level}</small></div>`; }).join("")}</div>

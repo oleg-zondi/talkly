@@ -581,3 +581,27 @@ html { -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
 .finish .fstat:nth-child(2) { animation-delay: .12s; } .finish .fstat:nth-child(3) { animation-delay: .24s; } .finish .fstat:nth-child(4) { animation-delay: .36s; }
 @keyframes statIn { from { opacity: 0; transform: translateY(20px) scale(.9); } to { opacity: 1; transform: none; } }
 @media (max-width: 860px) { .match-btn { min-height: 52px; font-size: 15px; } .combo-pop { font-size: 24px; } }
+
+/* ---------- Streak, week strip, calendar ---------- */
+.streak-card h3 { color: var(--fire); }
+.week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 6px; }
+.wd { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 12px; font-weight: 800; color: var(--muted); }
+.wd i { font-style: normal; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--bg-soft); font-size: 15px; }
+.wd.on i { background: color-mix(in srgb, var(--fire) 22%, var(--bg)); }
+.wd.star i { background: color-mix(in srgb, #FFD23F 35%, var(--bg)); }
+.wd.today span { color: var(--fire); }
+.wd.today i { outline: 2px solid var(--fire); }
+.wd.future { opacity: .45; }
+.cal-head, .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+.cal-head span { text-align: center; font-size: 12px; font-weight: 800; color: var(--muted); }
+.cd { aspect-ratio: 1; border-radius: 10px; background: var(--bg-soft); display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800; color: var(--muted); }
+.cd.on { background: color-mix(in srgb, var(--fire) 30%, var(--bg)); color: var(--text); }
+.cd.star { background: color-mix(in srgb, #FFD23F 45%, var(--bg)); color: var(--text); }
+.cd.today { outline: 2px solid var(--fire); }
+.cd.future { opacity: .35; }
+.streak-up { display: flex; align-items: center; gap: 14px; background: color-mix(in srgb, var(--fire) 14%, var(--bg)); border: 2px solid color-mix(in srgb, var(--fire) 45%, transparent); border-radius: 18px; padding: 12px 18px; text-align: left; animation: statIn .5s .3s both; }
+.streak-up .flame { font-size: 44px; animation: flame 1s ease-in-out infinite alternate; }
+.streak-up b { display: block; font-size: 20px; color: var(--fire); }
+.streak-up span:not(.flame) { color: var(--muted); font-weight: 700; font-size: 14px; }
+@keyframes flame { from { transform: scale(1) rotate(-4deg); } to { transform: scale(1.12) rotate(4deg); } }
+.mode-switch { margin: 18px auto 0; display: flex; min-height: 40px; padding: 8px 16px; font-size: 12px; }
