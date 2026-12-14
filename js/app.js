@@ -411,11 +411,16 @@
     speechSynthesis.speak(u);
   }
   let actx = null;
+  const VIBES = { ok: 25, tick: 15, bad: [70, 50, 70], combo: [20, 40, 20, 40, 40], done: [30, 40, 30, 40, 80] };
   function sfx(kind) {
     if (!S.sound) return;
+    try { if (navigator.vibrate && VIBES[kind]) navigator.vibrate(VIBES[kind]); } catch (e) { /* no vibration */ }
     try {
       actx = actx || new (window.AudioContext || window.webkitAudioContext)();
-      const notes = kind === "ok" ? [[660, 0], [880, 0.09]] : kind === "done" ? [[523, 0], [659, 0.1], [784, 0.2], [1046, 0.3]] : [[220, 0], [180, 0.12]];
+      const notes = kind === "ok" ? [[660, 0], [880, 0.09]]
+        : kind === "tick" ? [[990, 0]]
+          : kind === "combo" ? [[660, 0], [880, 0.07], [1175, 0.14], [1320, 0.21]]
+            : kind === "done" ? [[523, 0], [659, 0.1], [784, 0.2], [1046, 0.3]] : [[220, 0], [180, 0.12]];
       notes.forEach(([f, t]) => {
         const o = actx.createOscillator(); const g = actx.createGain();
         o.type = kind === "bad" ? "sawtooth" : "sine"; o.frequency.value = f;
@@ -779,7 +784,8 @@
       const reps = u.replies.slice(l * 2, l * 2 + 2);
       if (l === 0 && u.grammar) items.push({ type: "grammar", g: u.grammar });
       set.forEach((p, k) => { items.push({ type: "intro", p }); items.push({ type: k % 2 ? "gap" : "listen", p }); });
-      let practice = set.map((p) => ({ type: "build", p }));
+      let practice = set.map((p, k) => ({ type: k === 1 ? "hearbuild" : "build", p }));
+      practice.push({ type: "match", pairs: set.map((p) => [p.en, p.uk]) });
       const sp = shuffle(set);
       sp.slice(0, 2).forEach((p) => practice.push({ type: "speak", p }));
       practice.push({ type: "shadow", p: sp[2] });
@@ -794,7 +800,8 @@
       const all = u.phrases;
       const sh = shuffle(all);
       const practice = [];
-      sh.slice(0, 3).forEach((p) => practice.push({ type: "build", p }));
+      sh.slice(0, 3).forEach((p, k) => practice.push({ type: k === 0 ? "hearbuild" : "build", p }));
+      practice.push({ type: "match", pairs: shuffle(all).slice(0, 5).map((p) => [p.en, p.uk]) });
       sh.slice(3, 5).forEach((p) => practice.push({ type: "speak", p }));
       sh.slice(5, 7).forEach((p) => practice.push({ type: "shadow", p }));
       sh.slice(7, 8).forEach((p) => practice.push({ type: "type", p }));
@@ -1005,6 +1012,15 @@
     const retried = new Set();
     const results = [];
     const started = Date.now();
+    let run = 0, bestRun = 0;   // correct answers in a row (combo)
+    const showCombo = (n) => {
+      sfx("combo");
+      const el = document.createElement("div");
+      el.className = "combo-pop";
+      el.innerHTML = `🔥 ${n} поспіль!<small>${n >= 10 ? "Неймовірно!" : n >= 5 ? "Ти в ударі!" : "Так тримати!"}</small>`;
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), 1300);
+    };
 
     app.innerHTML = `<div class="lesson">
       <div class="lesson-top">
@@ -1036,6 +1052,11 @@
         if (!mainBtn.disabled) mainBtn.click();
         return;
       }
+      if (!inField && e.key === " ") {        // Space: listen again
+        const pl = $(".play:not(.slow)", body) || $(".inline-play", body);
+        if (pl) { e.preventDefault(); pl.click(); }
+        return;
+      }
       if (!inField && phase === "check" && /^[1-9]$/.test(e.key)) {
         const btn = $$(".opt[data-i], .tile:not(.used)", body)[+e.key - 1];
         if (btn) btn.click();
@@ -1056,7 +1077,7 @@
       }
       if (pos >= queue.length) {
         cleanup(); cleanup = null;
-        onFinish({ mistakes, results, fixed: errorsLog.length, accuracy: Math.round((firstTry / Math.max(1, baseGraded - skipped)) * 100), seconds: Math.round((Date.now() - started) / 1000) });
+        onFinish({ mistakes, results, bestRun, fixed: errorsLog.length, accuracy: Math.round((firstTry / Math.max(1, baseGraded - skipped)) * 100), seconds: Math.round((Date.now() - started) / 1000) });
         return;
       }
       const it = queue[pos++];
@@ -1107,7 +1128,10 @@
       $$("button.opt, .tile, textarea, input", body).forEach((el) => { el.disabled = true; });
       stopListening();
       if (r.ok) {
-        sfx("ok");
+        run++; bestRun = Math.max(bestRun, run);
+        if ([3, 5, 8, 12, 20].includes(run)) showCombo(run); else sfx("ok");
+        $(".progress").classList.toggle("hot", run >= 3);
+        $$(".opt.sel", body).forEach((o) => o.classList.add("right"));
         done++;
         if (!retried.has(it) && !it.fix) { firstTry++; results.push({ it, ok: true }); }
         if (it.mistake && it.p) delete S.mistakes[it.p.id];
@@ -1115,11 +1139,14 @@
         if (it.srs) srsResult(it.p.id, true);
         foot.className = "lesson-foot ok";
         const trOk = translationOf(it, r);
-        fb.innerHTML = `<div class="badge">✅</div><div><h4>${pick(["Чудово!", "Супер!", "Так тримати!", "Ідеально!", "Саме так!"])}</h4>${r.note ? `<div class="fb-text">${esc(r.note)}</div>` : ""}${trOk ? `<div class="fb-why">🇺🇦 ${esc(trOk)}</div>` : ""}${r.why ? `<div class="fb-why">${esc(r.why)}</div>` : ""}</div>`;
+        fb.innerHTML = `<div class="badge mood">${mascot("", "happy")}</div><div><h4>${pick(["Чудово!", "Супер!", "Так тримати!", "Ідеально!", "Саме так!"])}</h4>${r.note ? `<div class="fb-text">${esc(r.note)}</div>` : ""}${trOk ? `<div class="fb-why">🇺🇦 ${esc(trOk)}</div>` : ""}${r.why ? `<div class="fb-why">${esc(r.why)}</div>` : ""}</div>`;
         mainBtn.className = "btn ok";
         if (r.speak) say(r.speak);
       } else {
         sfx("bad");
+        run = 0;
+        $(".progress").classList.toggle("hot", false);
+        $$(".opt.sel", body).forEach((o) => o.classList.add("wrong"));
         const firstWrong = !retried.has(it) && !it.fix;
         if (!it.fix) mistakes++;
         body.firstElementChild && body.firstElementChild.classList.add("shake");
@@ -1131,7 +1158,7 @@
         foot.className = "lesson-foot bad";
         const trBad = translationOf(it, r);
         const expl = explainMistake(r);
-        fb.innerHTML = `<div class="badge">❌</div><div><h4>${esc(r.title || "Неправильно")}</h4><div class="fb-text">Правильна відповідь: ${esc(r.answer || "")} ${r.speak ? `<button class="inline-play" data-say="${esc(r.speak)}" aria-label="Прослухати">${ICON.speaker}</button>` : ""}</div>${trBad ? `<div class="fb-why">🇺🇦 ${esc(trBad)}</div>` : ""}${r.why ? `<div class="fb-why">${esc(r.why)}</div>` : ""}
+        fb.innerHTML = `<div class="badge mood">${mascot("", "sad")}</div><div><h4>${esc(r.title || "Неправильно")}</h4><div class="fb-text">Правильна відповідь: ${esc(r.answer || "")} ${r.speak ? `<button class="inline-play" data-say="${esc(r.speak)}" aria-label="Прослухати">${ICON.speaker}</button>` : ""}</div>${trBad ? `<div class="fb-why">🇺🇦 ${esc(trBad)}</div>` : ""}${r.why ? `<div class="fb-why">${esc(r.why)}</div>` : ""}
           ${expl.length ? `<details class="why-box" open><summary>🔍 Чому неправильно</summary><ul>${expl.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>` : ""}</div>`;
         mainBtn.className = "btn bad";
         if (r.speak) say(r.speak);
@@ -1221,21 +1248,63 @@
       return { check: () => ({ ok: opts[sel()] === target.toLowerCase(), answer: p.en, speak: p.en, user: opts[sel()], want: target.toLowerCase(), mode: "word" }) };
     },
 
-    build(it, root, api) {
+    hearbuild(it, root, api) { return RENDER.build(it, root, api, true); },
+
+    // Tap the pairs: match each English phrase/word with its Ukrainian meaning.
+    match(it, root, api) {
+      const pairs = it.pairs.map(([en, uk], k) => ({ en, uk, k }));
+      const left = shuffle(pairs), right = shuffle(pairs);
+      let pick = null, wrong = 0, matched = 0;
+      root.innerHTML = `<div><div class="ex-kicker">🧩 Знайди пари</div><h2 class="ex-title">Натисни англійську фразу та її переклад</h2>
+        <div class="match-grid">
+          <div class="match-col">${left.map((x) => `<button class="opt match-btn" data-side="en" data-k="${x.k}">${esc(x.en)}</button>`).join("")}</div>
+          <div class="match-col">${right.map((x) => `<button class="opt match-btn" data-side="uk" data-k="${x.k}">${esc(x.uk)}</button>`).join("")}</div>
+        </div></div>`;
+      $$(".match-btn", root).forEach((b) => b.onclick = () => {
+        if (b.classList.contains("matched")) return;
+        if (b.dataset.side === "en") say(pairs[+b.dataset.k].en);
+        if (!pick || pick.dataset.side === b.dataset.side) {
+          if (pick) pick.classList.remove("sel");
+          pick = b; b.classList.add("sel"); return;
+        }
+        const a = pick; pick = null; a.classList.remove("sel");
+        if (a.dataset.k === b.dataset.k) {
+          [a, b].forEach((x) => { x.classList.add("matched"); x.disabled = true; });
+          sfx("tick"); matched++;
+          if (matched === pairs.length) { api.ready(true); setTimeout(() => api.submit(), 350); }
+        } else {
+          wrong++; sfx("bad");
+          [a, b].forEach((x) => { x.classList.add("mismatch"); setTimeout(() => x.classList.remove("mismatch"), 450); });
+        }
+      });
+      return { check: () => ({ ok: true, note: wrong ? `Усі пари знайдено (помилок: ${wrong}) — повтори ці фрази вголос.` : "Усі пари з першої спроби! 🎯", speak: "" }) };
+    },
+
+    build(it, root, api, byEar = false) {
       const p = it.p;
       const toks = tokens(p.en);
       const extra = wordsPool(p).slice(0, Math.min(3, Math.max(2, 7 - toks.length)));
       const bank = shuffle(toks.concat(extra)).map((w, i) => ({ w, i }));
       const chosen = [];
-      root.innerHTML = `<div><div class="ex-kicker">🔤 Склади фразу</div><h2 class="ex-title">Як це сказати англійською?</h2>
+      root.innerHTML = byEar
+        ? `<div><div class="ex-kicker">👂 Склади почуте</div><h2 class="ex-title">Склади речення, яке чуєш</h2>${playButtons(p.en)}
+          <div class="answer-line" id="ans"></div><div class="bank" id="bank"></div></div>`
+        : `<div><div class="ex-kicker">🔤 Склади фразу</div><h2 class="ex-title">Як це сказати англійською?</h2>
         <div class="speaker"><div class="who">${mascot("", "happy").replace('class="mascot ', 'style="width:64px;height:64px" class="mascot ')}</div><div class="bubble">${esc(p.uk)}</div></div>
         <div class="answer-line" id="ans"></div><div class="bank" id="bank"></div></div>`;
       const ans = $("#ans", root), bk = $("#bank", root);
+      // FLIP animation: a tile flies from where it was to where it lands.
+      const fly = (i, from) => {
+        const el = $(`.tile[data-i="${i}"]:not(.used)`, root);
+        if (!el || !from || !el.animate) return;
+        const to = el.getBoundingClientRect();
+        el.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)` }, { transform: "none" }], { duration: 230, easing: "cubic-bezier(.2,.8,.2,1)" });
+      };
       const draw = () => {
         bk.innerHTML = bank.map((t) => `<button class="tile ${chosen.includes(t) ? "used" : ""}" data-i="${t.i}">${esc(t.w)}</button>`).join("");
         ans.innerHTML = chosen.map((t) => `<button class="tile" data-i="${t.i}">${esc(t.w)}</button>`).join("");
-        $$(".tile", bk).forEach((b) => b.onclick = () => { const t = bank.find((x) => x.i === +b.dataset.i); if (!chosen.includes(t)) { chosen.push(t); say(t.w); draw(); } });
-        $$(".tile", ans).forEach((b) => b.onclick = () => { const k = chosen.findIndex((x) => x.i === +b.dataset.i); chosen.splice(k, 1); draw(); });
+        $$(".tile", bk).forEach((b) => b.onclick = () => { const t = bank.find((x) => x.i === +b.dataset.i); if (!chosen.includes(t)) { const from = b.getBoundingClientRect(); chosen.push(t); say(t.w); draw(); fly(t.i, from); } });
+        $$(".tile", ans).forEach((b) => b.onclick = () => { const from = b.getBoundingClientRect(); const k = chosen.findIndex((x) => x.i === +b.dataset.i); const i = chosen[k].i; chosen.splice(k, 1); draw(); const back = $(`#bank .tile[data-i="${i}"]`, root); if (back && back.animate) { const to = back.getBoundingClientRect(); back.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)` }, { transform: "none" }], { duration: 230, easing: "cubic-bezier(.2,.8,.2,1)" }); } });
         api.ready(chosen.length > 0);
       };
       draw();
@@ -1546,7 +1615,9 @@
         <div class="fstat" style="--c:#FF9F1C"><div class="h">Вголос сьогодні</div><div class="v">🎤 ${d.said}/${t.say}</div></div>
         <div class="fstat" style="--c:#2BB673"><div class="h">Точність</div><div class="v">🎯 ${res.accuracy}%</div></div>
         <div class="fstat" style="--c:#1CB0F6"><div class="h">Час</div><div class="v">⏱ ${mm}:${ss}</div></div>
+        ${res.bestRun >= 3 ? `<div class="fstat" style="--c:#FF4B8B"><div class="h">Найкраща серія</div><div class="v">🔥 ${res.bestRun}</div></div>` : ""}
       </div>
+      ${res.accuracy >= 80 || justCompleted ? `<div class="confetti" aria-hidden="true">${Array.from({ length: 40 }, (_, i) => `<i style="left:${(i * 37) % 100}%;background:${["#7C5CFF", "#FF9F1C", "#2BB673", "#1CB0F6", "#FF4B8B"][i % 5]};animation-duration:${1.8 + (i % 7) * 0.25}s;animation-delay:${(i % 10) * 0.08}s"></i>`).join("")}</div>` : ""}
       ${justCompleted ? `<p style="font-weight:900;color:var(--ok-dark);font-size:20px;margin:0">🎉 План на сьогодні виконано! Серія: ${streakNow()} 🔥</p>` : `<p class="muted" style="font-weight:800;margin:0">План на сьогодні: ${doneN}/${tasks.length} · ${esc((tasks.find((x) => !x.done) || {}).label || "")}</p>`}
       <div class="lesson-foot"><div class="foot-inner"><span></span><button class="btn" id="cont">Продовжити</button></div></div>
     </div>`;
@@ -2110,6 +2181,10 @@
       if (ctx) practice.push({ type: k % 2 || WORDS.indexOf(w) < 60 ? "wctxmean" : "wctx", w, ctx, others: pool(w).slice(3, 6) });
       else if (isNew(w)) practice.push({ type: ["whear", "wmean", "wrev"][k % 3], w, others: pool(w).slice(3, 6) });
     });
+    // Tap-the-pairs with this session's words (distinct meanings only, so every pair is unambiguous).
+    const seenUk = new Set();
+    const mp = shuffle(picked).filter(([, uk]) => !seenUk.has(uk) && seenUk.add(uk)).slice(0, 5);
+    if (mp.length >= 4) practice.push({ type: "match", pairs: mp.map(([en, uk]) => [en, uk]) });
     items.push(...shuffle(practice));
     runSession({
       kind: "words", items, color: "#7C5CFF",
